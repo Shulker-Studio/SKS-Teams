@@ -1,7 +1,12 @@
 {
-    "name": "${modName}",
-    "entry": "${modFile}",
-    "version": "${modVersion}",
-    "type": "native",
-    "platform": "${modPlatform}"
+    "name":  "${modName}",
+    "entry":  "${modFile}",
+    "version":  "${modVersion}",
+    "type":  "native",
+    "platform":  "${modPlatform}",
+    "dependencies":  [
+                         {
+                             "name":  "SKS-Core"
+                         }
+                     ]
 }

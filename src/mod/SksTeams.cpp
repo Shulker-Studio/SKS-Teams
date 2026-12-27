@@ -1,32 +1,32 @@
-#include "mod/MyMod.h"
+#include "mod/SksTeams.h"
 
 #include "ll/api/mod/RegisterHelper.h"
 
-namespace my_mod {
+namespace sks::teams {
 
-MyMod& MyMod::getInstance() {
-    static MyMod instance;
+SksTeams& SksTeams::getInstance() {
+    static SksTeams instance;
     return instance;
 }
 
-bool MyMod::load() {
+bool SksTeams::load() {
     getSelf().getLogger().debug("Loading...");
     // Code for loading the mod goes here.
     return true;
 }
 
-bool MyMod::enable() {
+bool SksTeams::enable() {
     getSelf().getLogger().debug("Enabling...");
     // Code for enabling the mod goes here.
     return true;
 }
 
-bool MyMod::disable() {
+bool SksTeams::disable() {
     getSelf().getLogger().debug("Disabling...");
     // Code for disabling the mod goes here.
     return true;
 }
 
-} // namespace my_mod
+} // namespace sks::teams
 
-LL_REGISTER_MOD(my_mod::MyMod, my_mod::MyMod::getInstance());
+LL_REGISTER_MOD(sks::teams::SksTeams, sks::teams::SksTeams::getInstance());

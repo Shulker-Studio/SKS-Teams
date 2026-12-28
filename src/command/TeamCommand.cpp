@@ -22,7 +22,6 @@
 
 #include "fmt/format.h"
 
-#include <cctype>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,16 +32,31 @@ struct CreatePartyParam {
     CommandRawText name;
 };
 
-struct TargetTypeParam {
-    std::string type;
+enum class TeamListType : int { player, party, server };
+struct TeamListParam {
+    TeamListType type{};
 };
 
-struct TargetPlayerParam {
-    std::string player;
+enum class TeamMemberAction : int { invite, kick, promote, demote, transfer };
+struct TeamMemberActionParam {
+    TeamMemberAction action{};
+    std::string      player;
 };
 
 struct TargetTeamParam {
     std::string team;
+};
+
+enum class TeamAllyAction : int { add, accept, deny, del };
+struct TeamAllyActionParam {
+    TeamAllyAction action{};
+    std::string    team;
+};
+
+enum class TeamServerAction : int { del, settings };
+struct TeamServerActionParam {
+    TeamServerAction action{};
+    std::string      team;
 };
 
 struct ServerCreateSlugParam {
@@ -94,15 +108,6 @@ std::string fmt6(
     } catch (...) {
         return std::string{tmpl};
     }
-}
-
-std::string toLowerAscii(std::string_view sv) {
-    std::string out;
-    out.reserve(sv.size());
-    for (char const c : sv) {
-        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
-    return out;
 }
 
 std::string typeLabel(TeamType type, std::string_view locale) {
@@ -291,36 +296,33 @@ void registerTeamCommands() {
         printTeamList(output, *svc, std::nullopt, origin.getLocaleCode());
     });
 
-    // /team list <type>
-    teamCmd.overload<TargetTypeParam>()
+    // /team list <player|party|server>
+    teamCmd.overload<TeamListParam>()
         .text("list")
         .required("type")
-        .execute([printTeamList](CommandOrigin const& origin, CommandOutput& output, TargetTypeParam const& params) {
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
+        .execute([printTeamList](CommandOrigin const& origin, CommandOutput& output, TeamListParam const& params) {
+            auto svc = SksTeams::getInstance().teamService();
             if (!svc) {
                 return;
             }
-            auto const t = toLowerAscii(params.type);
-            std::optional<TeamType> filter;
-            if (t == "player" || t == "personal") {
+            TeamType filter = TeamType::Player;
+            switch (params.type) {
+            case TeamListType::player:
                 filter = TeamType::Player;
-            } else if (t == "party") {
+                break;
+            case TeamListType::party:
                 filter = TeamType::Party;
-            } else if (t == "server") {
+                break;
+            case TeamListType::server:
                 filter = TeamType::Server;
-            } else {
-                output.error(fmt1(tr("teams.cmd.list.invalid_type", locale), params.type));
-                return;
+                break;
             }
-            printTeamList(output, *svc, filter, locale);
+            printTeamList(output, *svc, filter, origin.getLocaleCode());
         });
 
-    // /team invite <player>
-    teamCmd.overload<TargetPlayerParam>()
-        .text("invite")
-        .required("player")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetPlayerParam const& params) {
+    // /team <invite|kick|promote|demote|transfer> <player>
+    teamCmd.overload<TeamMemberActionParam>().required("action").required("player").execute(
+        [](CommandOrigin const& origin, CommandOutput& output, TeamMemberActionParam const& params) {
             auto* player = requirePlayer(origin, output);
             if (player == nullptr) {
                 return;
@@ -335,18 +337,54 @@ void registerTeamCommands() {
                 output.error(fmt1(tr("teams.common.player_not_found", locale), params.player));
                 return;
             }
-            if (auto res = svc->inviteMember(player->getXuid(), *targetXuid); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
+            switch (params.action) {
+            case TeamMemberAction::invite:
+                if (auto res = svc->inviteMember(player->getXuid(), *targetXuid); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.invite.success", locale), params.player));
+                if (auto* online = findOnlineByXuid(*targetXuid); online != nullptr) {
+                    auto const tid = svc->getPlayerTeamId(player->getXuid());
+                    online->sendMessage(
+                        fmt2(tr("teams.cmd.invite.received", online->getLocaleCode()), formattedTeamName(*svc, tid), tid)
+                    );
+                }
+                break;
+            case TeamMemberAction::kick:
+                if (auto res = svc->kickMember(player->getXuid(), *targetXuid); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.kick.success", locale), params.player));
+                if (auto* online = findOnlineByXuid(*targetXuid); online != nullptr) {
+                    online->sendMessage(tr("teams.cmd.kick.notify", online->getLocaleCode()));
+                }
+                break;
+            case TeamMemberAction::promote:
+                if (auto res = svc->promoteMember(player->getXuid(), *targetXuid); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.promote.success", locale), params.player));
+                break;
+            case TeamMemberAction::demote:
+                if (auto res = svc->demoteMember(player->getXuid(), *targetXuid); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.demote.success", locale), params.player));
+                break;
+            case TeamMemberAction::transfer:
+                if (auto res = svc->transferOwnership(player->getXuid(), *targetXuid); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.transfer.success", locale), params.player));
+                break;
             }
-            output.success(fmt1(tr("teams.cmd.invite.success", locale), params.player));
-            if (auto* online = findOnlineByXuid(*targetXuid); online != nullptr) {
-                auto const tid = svc->getPlayerTeamId(player->getXuid());
-                online->sendMessage(
-                    fmt2(tr("teams.cmd.invite.received", online->getLocaleCode()), formattedTeamName(*svc, tid), tid)
-                );
-            }
-        });
+        }
+    );
 
     // /team join <team>
     teamCmd.overload<TargetTeamParam>()
@@ -398,113 +436,6 @@ void registerTeamCommands() {
         output.success(tr("teams.cmd.leave.success", locale));
     });
 
-    // /team kick <player>
-    teamCmd.overload<TargetPlayerParam>()
-        .text("kick")
-        .required("player")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetPlayerParam const& params) {
-            auto* player = requirePlayer(origin, output);
-            if (player == nullptr) {
-                return;
-            }
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
-            if (!svc) {
-                return;
-            }
-            auto const targetXuid = resolveTargetXuid(params.player);
-            if (!targetXuid.has_value()) {
-                output.error(fmt1(tr("teams.common.player_not_found", locale), params.player));
-                return;
-            }
-            if (auto res = svc->kickMember(player->getXuid(), *targetXuid); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.kick.success", locale), params.player));
-            if (auto* online = findOnlineByXuid(*targetXuid); online != nullptr) {
-                online->sendMessage(tr("teams.cmd.kick.notify", online->getLocaleCode()));
-            }
-        });
-
-    // /team promote <player>
-    teamCmd.overload<TargetPlayerParam>()
-        .text("promote")
-        .required("player")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetPlayerParam const& params) {
-            auto* player = requirePlayer(origin, output);
-            if (player == nullptr) {
-                return;
-            }
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
-            if (!svc) {
-                return;
-            }
-            auto const targetXuid = resolveTargetXuid(params.player);
-            if (!targetXuid.has_value()) {
-                output.error(fmt1(tr("teams.common.player_not_found", locale), params.player));
-                return;
-            }
-            if (auto res = svc->promoteMember(player->getXuid(), *targetXuid); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.promote.success", locale), params.player));
-        });
-
-    // /team demote <player>
-    teamCmd.overload<TargetPlayerParam>()
-        .text("demote")
-        .required("player")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetPlayerParam const& params) {
-            auto* player = requirePlayer(origin, output);
-            if (player == nullptr) {
-                return;
-            }
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
-            if (!svc) {
-                return;
-            }
-            auto const targetXuid = resolveTargetXuid(params.player);
-            if (!targetXuid.has_value()) {
-                output.error(fmt1(tr("teams.common.player_not_found", locale), params.player));
-                return;
-            }
-            if (auto res = svc->demoteMember(player->getXuid(), *targetXuid); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.demote.success", locale), params.player));
-        });
-
-    // /team transfer <player>
-    teamCmd.overload<TargetPlayerParam>()
-        .text("transfer")
-        .required("player")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetPlayerParam const& params) {
-            auto* player = requirePlayer(origin, output);
-            if (player == nullptr) {
-                return;
-            }
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
-            if (!svc) {
-                return;
-            }
-            auto const targetXuid = resolveTargetXuid(params.player);
-            if (!targetXuid.has_value()) {
-                output.error(fmt1(tr("teams.common.player_not_found", locale), params.player));
-                return;
-            }
-            if (auto res = svc->transferOwnership(player->getXuid(), *targetXuid); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.transfer.success", locale), params.player));
-        });
-
     // /team ally list
     teamCmd.overload().text("ally").text("list").execute([](CommandOrigin const& origin, CommandOutput& output) {
         auto* player = requirePlayer(origin, output);
@@ -549,12 +480,12 @@ void registerTeamCommands() {
         output.success(fmt1(tr("teams.cmd.ally.list.incoming", locale), reqText));
     });
 
-    // /team ally add <team>
-    teamCmd.overload<TargetTeamParam>()
+    // /team ally <add|accept|deny|del> <team>
+    teamCmd.overload<TeamAllyActionParam>()
         .text("ally")
-        .text("add")
+        .required("action")
         .required("team")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetTeamParam const& params) {
+        .execute([](CommandOrigin const& origin, CommandOutput& output, TeamAllyActionParam const& params) {
             auto* player = requirePlayer(origin, output);
             if (player == nullptr) {
                 return;
@@ -569,92 +500,36 @@ void registerTeamCommands() {
                 output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
                 return;
             }
-            if (auto res = svc->requestAlly(player->getXuid(), *resolved); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
+            switch (params.action) {
+            case TeamAllyAction::add:
+                if (auto res = svc->requestAlly(player->getXuid(), *resolved); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.ally.requested", locale), formattedTeamName(*svc, *resolved)));
+                break;
+            case TeamAllyAction::accept:
+                if (auto res = svc->acceptAlly(player->getXuid(), *resolved); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.ally.accepted", locale), formattedTeamName(*svc, *resolved)));
+                break;
+            case TeamAllyAction::deny:
+                if (auto res = svc->denyAlly(player->getXuid(), *resolved); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.ally.denied", locale), formattedTeamName(*svc, *resolved)));
+                break;
+            case TeamAllyAction::del:
+                if (auto res = svc->removeAlly(player->getXuid(), *resolved); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.ally.removed", locale), formattedTeamName(*svc, *resolved)));
+                break;
             }
-            output.success(fmt1(tr("teams.cmd.ally.requested", locale), formattedTeamName(*svc, *resolved)));
-        });
-
-    // /team ally accept <team>
-    teamCmd.overload<TargetTeamParam>()
-        .text("ally")
-        .text("accept")
-        .required("team")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetTeamParam const& params) {
-            auto* player = requirePlayer(origin, output);
-            if (player == nullptr) {
-                return;
-            }
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
-            if (!svc) {
-                return;
-            }
-            auto const resolved = svc->resolveTeamId(params.team);
-            if (!resolved.has_value()) {
-                output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
-                return;
-            }
-            if (auto res = svc->acceptAlly(player->getXuid(), *resolved); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.ally.accepted", locale), formattedTeamName(*svc, *resolved)));
-        });
-
-    // /team ally deny <team>
-    teamCmd.overload<TargetTeamParam>()
-        .text("ally")
-        .text("deny")
-        .required("team")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetTeamParam const& params) {
-            auto* player = requirePlayer(origin, output);
-            if (player == nullptr) {
-                return;
-            }
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
-            if (!svc) {
-                return;
-            }
-            auto const resolved = svc->resolveTeamId(params.team);
-            if (!resolved.has_value()) {
-                output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
-                return;
-            }
-            if (auto res = svc->denyAlly(player->getXuid(), *resolved); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.ally.denied", locale), formattedTeamName(*svc, *resolved)));
-        });
-
-    // /team ally remove <team>
-    teamCmd.overload<TargetTeamParam>()
-        .text("ally")
-        .text("remove")
-        .required("team")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetTeamParam const& params) {
-            auto* player = requirePlayer(origin, output);
-            if (player == nullptr) {
-                return;
-            }
-            auto       svc    = SksTeams::getInstance().teamService();
-            auto const locale = origin.getLocaleCode();
-            if (!svc) {
-                return;
-            }
-            auto const resolved = svc->resolveTeamId(params.team);
-            if (!resolved.has_value()) {
-                output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
-                return;
-            }
-            if (auto res = svc->removeAlly(player->getXuid(), *resolved); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.ally.removed", locale), formattedTeamName(*svc, *resolved)));
         });
 
     // /team settings
@@ -728,12 +603,12 @@ void registerTeamCommands() {
             ) { handleServerCreate(origin, output, params.slug, params.displayName); }
         );
 
-    // /team server delete <team>
-    teamCmd.overload<TargetTeamParam>()
+    // /team server <del|settings> <team>
+    teamCmd.overload<TeamServerActionParam>()
         .text("server")
-        .text("delete")
+        .required("action")
         .required("team")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetTeamParam const& params) {
+        .execute([](CommandOrigin const& origin, CommandOutput& output, TeamServerActionParam const& params) {
             auto const locale = origin.getLocaleCode();
             if (origin.getPermissionsLevel() < CommandPermissionLevel::GameDirectors) {
                 output.error(tr("teams.common.op_only", locale));
@@ -743,49 +618,35 @@ void registerTeamCommands() {
             if (!svc) {
                 return;
             }
-            auto const resolved = svc->resolveTeamId(params.team);
-            if (!resolved.has_value() || svc->getTeamType(*resolved) != TeamType::Server) {
-                output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
-                return;
+            if (params.action == TeamServerAction::del) {
+                auto const resolved = svc->resolveTeamId(params.team);
+                if (!resolved.has_value() || svc->getTeamType(*resolved) != TeamType::Server) {
+                    output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
+                    return;
+                }
+                if (auto res = svc->forceDisband(*resolved); !res) {
+                    output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
+                    return;
+                }
+                output.success(fmt1(tr("teams.cmd.server.deleted", locale), *resolved));
+            } else {
+                auto* player = requirePlayer(origin, output, false);
+                if (player == nullptr) {
+                    return;
+                }
+                auto const resolved = svc->resolveTeamId(params.team);
+                if (!resolved.has_value() || svc->getTeamType(*resolved) != TeamType::Server) {
+                    output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
+                    return;
+                }
+                sks::core::uiHub().clearNav(player->getXuid());
+                openSettingsForm(*player, *resolved);
             }
-            if (auto res = svc->forceDisband(*resolved); !res) {
-                output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
-                return;
-            }
-            output.success(fmt1(tr("teams.cmd.server.deleted", locale), *resolved));
         });
 
-    // /team server settings <team>
+    // /team disband <team>
     teamCmd.overload<TargetTeamParam>()
-        .text("server")
-        .text("settings")
-        .required("team")
-        .execute([](CommandOrigin const& origin, CommandOutput& output, TargetTeamParam const& params) {
-            auto const locale = origin.getLocaleCode();
-            if (origin.getPermissionsLevel() < CommandPermissionLevel::GameDirectors) {
-                output.error(tr("teams.common.op_only", locale));
-                return;
-            }
-            auto* player = requirePlayer(origin, output, false);
-            if (player == nullptr) {
-                return;
-            }
-            auto svc = SksTeams::getInstance().teamService();
-            if (!svc) {
-                return;
-            }
-            auto const resolved = svc->resolveTeamId(params.team);
-            if (!resolved.has_value() || svc->getTeamType(*resolved) != TeamType::Server) {
-                output.error(fmt1(tr("teams.common.team_not_found", locale), params.team));
-                return;
-            }
-            sks::core::uiHub().clearNav(player->getXuid());
-            openSettingsForm(*player, *resolved);
-        });
-
-    // /team force-disband <team>
-    teamCmd.overload<TargetTeamParam>()
-        .text("force-disband")
+        .text("disband")
         .required("team")
         .execute([](CommandOrigin const& origin, CommandOutput& output, TargetTeamParam const& params) {
             auto const locale = origin.getLocaleCode();
@@ -806,7 +667,7 @@ void registerTeamCommands() {
                 output.error(fmt1(tr("teams.common.error", locale), res.error().message()));
                 return;
             }
-            output.success(fmt1(tr("teams.cmd.force_disband.success", locale), *resolved));
+            output.success(fmt1(tr("teams.cmd.disband.success", locale), *resolved));
         });
 
     // /tc [message]

@@ -7,6 +7,7 @@
 #include "sks/core/Core.h"
 #include "sks/core/CoreReloadEvent.h"
 #include "sks/core/DbService.h"
+#include "sks/core/PlaceholderService.h"
 #include "sks/core/Types.h"
 #include "sks/core/UiHubService.h"
 #include "ui/TeamForms.h"
@@ -20,6 +21,7 @@
 #include "mc/world/actor/player/Player.h"
 #include "mc/world/level/Level.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -62,6 +64,103 @@ void SksTeams::registerHubEntry() {
     static_cast<void>(sks::core::uiHub().registerEntry(std::move(entry)));
 }
 
+void SksTeams::registerPlaceholders() {
+    auto&                      papi    = sks::core::placeholder();
+    std::weak_ptr<TeamService> weakSvc = mTeamService;
+
+    static_cast<void>(papi.registerPlaceholder(
+        kModName,
+        "sks_team_id",
+        [weakSvc](std::string_view playerXuid, std::string_view) -> std::optional<std::string> {
+            if (playerXuid.empty()) {
+                return std::nullopt;
+            }
+            auto svc = weakSvc.lock();
+            if (!svc) {
+                return std::nullopt;
+            }
+            auto teamId = svc->getPlayerTeamId(playerXuid);
+            if (teamId.empty()) {
+                return std::nullopt;
+            }
+            return teamId;
+        }
+    ));
+
+    static_cast<void>(papi.registerPlaceholder(
+        kModName,
+        "sks_team_name",
+        [weakSvc](std::string_view playerXuid, std::string_view) -> std::optional<std::string> {
+            if (playerXuid.empty()) {
+                return std::nullopt;
+            }
+            auto svc = weakSvc.lock();
+            if (!svc) {
+                return std::nullopt;
+            }
+            auto const teamId = svc->getPlayerTeamId(playerXuid);
+            if (teamId.empty()) {
+                return std::nullopt;
+            }
+            auto name = svc->getTeamDisplayName(teamId);
+            if (name.empty()) {
+                return std::nullopt;
+            }
+            return name;
+        }
+    ));
+
+    static_cast<void>(papi.registerPlaceholder(
+        kModName,
+        "sks_team_color",
+        [weakSvc](std::string_view playerXuid, std::string_view) -> std::optional<std::string> {
+            if (playerXuid.empty()) {
+                return std::nullopt;
+            }
+            auto svc = weakSvc.lock();
+            if (!svc) {
+                return std::nullopt;
+            }
+            auto const teamId = svc->getPlayerTeamId(playerXuid);
+            if (teamId.empty()) {
+                return std::nullopt;
+            }
+            auto color = svc->getTeamColor(teamId);
+            if (color.empty()) {
+                return std::string{"§f"};
+            }
+            return color;
+        }
+    ));
+
+    static_cast<void>(papi.registerPlaceholder(
+        kModName,
+        "sks_team_tag",
+        [weakSvc](std::string_view playerXuid, std::string_view) -> std::optional<std::string> {
+            if (playerXuid.empty()) {
+                return std::nullopt;
+            }
+            auto svc = weakSvc.lock();
+            if (!svc) {
+                return std::nullopt;
+            }
+            auto const teamId = svc->getPlayerTeamId(playerXuid);
+            if (teamId.empty() || svc->getTeamType(teamId) != TeamType::Party) {
+                return std::nullopt;
+            }
+            auto const name = svc->getTeamDisplayName(teamId);
+            if (name.empty()) {
+                return std::nullopt;
+            }
+            auto color = svc->getTeamColor(teamId);
+            if (color.empty()) {
+                color = "§f";
+            }
+            return "[" + color + name + "§r] ";
+        }
+    ));
+}
+
 bool SksTeams::load() {
     auto& logger = getSelf().getLogger();
     logger.debug("Loading...");
@@ -102,7 +201,7 @@ bool SksTeams::enable() {
         }
     );
 
-    mRankBridge.subscribe();
+    mRankBridge.subscribe(mTeamService);
     if (!RankBridge::isApiHeaderAvailable()) {
         logger.info("sks-ranks-api header not present; running with local TeamsConfig defaults.");
     }
@@ -111,6 +210,7 @@ bool SksTeams::enable() {
         logger.warn("Failed to register ITeamService with ServiceManager.");
     }
 
+    registerPlaceholders();
     registerHubEntry();
 
     mPlayerJoinListener = bus.emplaceListener<ll::event::PlayerJoinEvent>(
@@ -152,6 +252,7 @@ bool SksTeams::disable() {
         mChatHandler.reset();
     }
 
+    sks::core::placeholder().unregisterByOwner(kModName);
     mRankBridge.unsubscribe();
     ll::service::ServiceManager::getInstance().unregisterService(getSelf());
     sks::core::uiHub().unregisterByOwner(kModName);

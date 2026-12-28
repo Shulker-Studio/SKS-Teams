@@ -10,8 +10,8 @@ option("target_type")
 option_end()
 
 add_requires("levilamina 26.60.*", {configs = {target_type = get_config("target_type")}})
-add_requires("sks-core 5e4a0b5ecad6450d1761d601db0d6402ca74f5d9", {configs = {target_type = get_config("target_type")}})
-add_requires("sks-ranks-api 0eaf6e8f91f95fbde6bee2f15d3df0dca8d07eda")
+add_requires("sks-core ec7e358ceb4758fc5b88c7ae1894ce6473571950", {configs = {target_type = get_config("target_type")}})
+add_requires("sks-ranks-api 4e1ce0565d0e18f90081b07e4e69a2f90da2a4c2")
 
 add_requires("levibuildscript")
 

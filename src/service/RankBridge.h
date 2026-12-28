@@ -17,6 +17,8 @@ class IRankService;
 
 namespace sks::teams {
 
+class TeamService;
+
 inline constexpr std::string_view kNodeTeamCommand     = "sks.teams.command.team";
 inline constexpr std::string_view kNodePartyCreate     = "sks.teams.party.create";
 inline constexpr std::string_view kNodePartyMaxMembers = "sks.teams.party.max_members";
@@ -31,7 +33,7 @@ public:
     RankBridge& operator=(RankBridge const&) = delete;
     RankBridge& operator=(RankBridge&&)      = delete;
 
-    void subscribe();
+    void subscribe(std::weak_ptr<TeamService> teamService);
     void unsubscribe();
 
     [[nodiscard]] static constexpr bool isApiHeaderAvailable() noexcept { return SKS_TEAMS_HAS_RANKS_API != 0; }
@@ -43,9 +45,11 @@ public:
 
 private:
 #if SKS_TEAMS_HAS_RANKS_API
-    mutable std::mutex                      mMutex;
+    mutable std::mutex                        mMutex;
+    std::weak_ptr<TeamService>                mTeamService;
     std::shared_ptr<sks::ranks::IRankService> mRankService;
-    ll::event::ListenerPtr                  mSubscription;
+    ll::event::ListenerPtr                    mSubscription;
+    ll::event::ListenerPtr                    mTeamChangedListener;
 #endif
 };
 

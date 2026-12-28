@@ -44,6 +44,7 @@ public:
 
 private:
     void registerHubEntry();
+    void registerPlaceholders();
 
     ll::mod::NativeMod&              mSelf;
     TeamsConfigManager               mConfig;

@@ -1,17 +1,32 @@
 #pragma once
 
+#include "config/TeamsConfig.h"
+
+#include "ll/api/event/ListenerBase.h"
 #include "ll/api/mod/NativeMod.h"
+
+#include <memory>
 
 namespace sks::teams {
 
-class SksTeams {
+class TeamService;
 
+class SksTeams {
 public:
     static SksTeams& getInstance();
 
-    SksTeams() : mSelf(*ll::mod::NativeMod::current()) {}
+    SksTeams();
+    ~SksTeams();
 
-    [[nodiscard]] ll::mod::NativeMod& getSelf() const { return mSelf; }
+    SksTeams(SksTeams const&)            = delete;
+    SksTeams(SksTeams&&)                 = delete;
+    SksTeams& operator=(SksTeams const&) = delete;
+    SksTeams& operator=(SksTeams&&)      = delete;
+
+    [[nodiscard]] ll::mod::NativeMod&            getSelf() const { return mSelf; }
+    [[nodiscard]] TeamsConfigManager&            config() { return mConfig; }
+    [[nodiscard]] TeamsConfigManager const&      config() const { return mConfig; }
+    [[nodiscard]] std::shared_ptr<TeamService>   teamService() const { return mTeamService; }
 
     /// @return True if the mod is loaded successfully.
     bool load();
@@ -22,12 +37,11 @@ public:
     /// @return True if the mod is disabled successfully.
     bool disable();
 
-    // TODO: Implement this method if you need to unload the mod.
-    // /// @return True if the mod is unloaded successfully.
-    // bool unload();
-
 private:
-    ll::mod::NativeMod& mSelf;
+    ll::mod::NativeMod&          mSelf;
+    TeamsConfigManager           mConfig;
+    std::shared_ptr<TeamService> mTeamService;
+    ll::event::ListenerPtr       mPlayerJoinListener;
 };
 
 } // namespace sks::teams

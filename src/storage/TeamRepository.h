@@ -54,6 +54,15 @@ public:
     ll::Expected<> removeAllyPair(std::string_view teamIdA, std::string_view teamIdB);
 
     ll::Expected<> setProperty(std::string_view teamId, std::string_view key, std::string_view value);
+
+    void appendMessageAsync(
+        std::string_view teamId,
+        std::string_view senderXuid,
+        std::string_view senderName,
+        std::string_view content,
+        int64_t          sentAt,
+        int              maxHistory
+    );
 };
 
 } // namespace sks::teams

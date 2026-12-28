@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <mutex>
 #include <random>
@@ -59,70 +60,21 @@ bool isTruthy(std::string_view value) noexcept {
     return value == "true" || value == "1";
 }
 
+bool equalsIgnoreCaseAscii(std::string_view lhs, std::string_view rhs) noexcept {
+    if (lhs.size() != rhs.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < lhs.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(lhs[i])) != std::tolower(static_cast<unsigned char>(rhs[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
-TeamService::TeamService(TeamsConfigManager const& config) : mConfig(config) {
-    std::unique_lock lock{mMutex};
-    registerBuiltinPropertiesLocked();
-}
-
-void TeamService::registerBuiltinPropertiesLocked() {
-    mPropertyDefs.insert_or_assign(
-        std::string{kPropDisplayName},
-        TeamPropertyDef{
-            std::string{kPropDisplayName},
-            TeamPropType::String,
-            "",
-            "teams.prop.display_name",
-            "teams.prop.display_name.desc",
-            "SKS-Teams"
-        }
-    );
-    mPropertyDefs.insert_or_assign(
-        std::string{kPropDescription},
-        TeamPropertyDef{
-            std::string{kPropDescription},
-            TeamPropType::String,
-            "",
-            "teams.prop.description",
-            "teams.prop.description.desc",
-            "SKS-Teams"
-        }
-    );
-    mPropertyDefs.insert_or_assign(
-        std::string{kPropColor},
-        TeamPropertyDef{
-            std::string{kPropColor},
-            TeamPropType::Color,
-            std::string{kDefaultTeamColor},
-            "teams.prop.color",
-            "teams.prop.color.desc",
-            "SKS-Teams"
-        }
-    );
-    mPropertyDefs.insert_or_assign(
-        std::string{kPropFreeToJoin},
-        TeamPropertyDef{
-            std::string{kPropFreeToJoin},
-            TeamPropType::Bool,
-            "false",
-            "teams.prop.free_to_join",
-            "teams.prop.free_to_join.desc",
-            "SKS-Teams"
-        }
-    );
-    mPropertyDefs.insert_or_assign(
-        std::string{kPropMaxMsgHistorySize},
-        TeamPropertyDef{
-            std::string{kPropMaxMsgHistorySize},
-            TeamPropType::Int,
-            "50",
-            "teams.prop.max_msg_history_size",
-            "teams.prop.max_msg_history_size.desc",
-            "SKS-Teams"
-        }
-    );
-}
+TeamService::TeamService(TeamsConfigManager const& config) : mConfig(config) {}
 
 void TeamService::rebuildActiveIndexLocked() {
     mActiveTeamByXuid.clear();
@@ -286,8 +238,6 @@ ll::Expected<> TeamService::initialize() {
         mTeamsById = std::move(loadedRes.value().teams);
         mInviteExpiresAt.clear();
         mPendingAllyRequests.clear();
-        mPropertyDefs.clear();
-        registerBuiltinPropertiesLocked();
         rebuildActiveIndexLocked();
 
         for (auto const& [teamId, team] : mTeamsById) {
@@ -467,16 +417,18 @@ std::string TeamService::getTeamColor(std::string_view teamId) const {
         if (teamId.empty()) {
             return std::string{kDefaultTeamColor};
         }
-        std::shared_lock lock{mMutex};
-        if (auto it = mTeamsById.find(std::string{teamId}); it != mTeamsById.end()) {
-            if (auto propIt = it->second.properties.find(std::string{kPropColor});
-                propIt != it->second.properties.end() && !propIt->second.empty()) {
-                return propIt->second;
+        {
+            std::shared_lock lock{mMutex};
+            if (auto it = mTeamsById.find(std::string{teamId}); it != mTeamsById.end()) {
+                if (auto propIt = it->second.properties.find(std::string{kPropColor});
+                    propIt != it->second.properties.end() && !propIt->second.empty()) {
+                    return propIt->second;
+                }
             }
         }
-        if (auto defIt = mPropertyDefs.find(std::string{kPropColor});
-            defIt != mPropertyDefs.end() && !defIt->second.defaultValue.empty()) {
-            return defIt->second.defaultValue;
+        if (auto defaultVal = mPropertyRegistry.getDefaultValue(kPropColor);
+            defaultVal.has_value() && !defaultVal->empty()) {
+            return *defaultVal;
         }
         return std::string{kDefaultTeamColor};
     } catch (...) {
@@ -517,13 +469,7 @@ bool TeamService::isAlly(std::string_view teamIdA, std::string_view teamIdB) con
 
 bool TeamService::registerProperty(TeamPropertyDef def) {
     try {
-        if (def.key.empty()) {
-            return false;
-        }
-        std::unique_lock lock{mMutex};
-        std::string      key = def.key;
-        mPropertyDefs.insert_or_assign(std::move(key), std::move(def));
-        return true;
+        return mPropertyRegistry.registerProperty(std::move(def));
     } catch (...) {
         return false;
     }
@@ -535,16 +481,15 @@ std::optional<std::string> TeamService::getProperty(std::string_view teamId, std
             return std::nullopt;
         }
         std::string const keyStr{key};
-        std::shared_lock  lock{mMutex};
-        if (auto teamIt = mTeamsById.find(std::string{teamId}); teamIt != mTeamsById.end()) {
-            if (auto propIt = teamIt->second.properties.find(keyStr); propIt != teamIt->second.properties.end()) {
-                return propIt->second;
+        {
+            std::shared_lock lock{mMutex};
+            if (auto teamIt = mTeamsById.find(std::string{teamId}); teamIt != mTeamsById.end()) {
+                if (auto propIt = teamIt->second.properties.find(keyStr); propIt != teamIt->second.properties.end()) {
+                    return propIt->second;
+                }
             }
         }
-        if (auto defIt = mPropertyDefs.find(keyStr); defIt != mPropertyDefs.end()) {
-            return defIt->second.defaultValue;
-        }
-        return std::nullopt;
+        return mPropertyRegistry.getDefaultValue(key);
     } catch (...) {
         return std::nullopt;
     }
@@ -555,9 +500,14 @@ bool TeamService::setProperty(std::string_view teamId, std::string_view key, std
         if (teamId.empty() || key.empty()) {
             return false;
         }
+        auto normalized = mPropertyRegistry.validateAndNormalize(key, value);
+        if (!normalized) {
+            return false;
+        }
+
         std::string const teamIdStr{teamId};
         std::string const keyStr{key};
-        std::string const valStr{value};
+        std::string       valStr = std::move(normalized.value());
 
         {
             std::shared_lock lock{mMutex};
@@ -574,7 +524,7 @@ bool TeamService::setProperty(std::string_view teamId, std::string_view key, std
         {
             std::unique_lock lock{mMutex};
             if (auto it = mTeamsById.find(teamIdStr); it != mTeamsById.end()) {
-                it->second.properties.insert_or_assign(keyStr, valStr);
+                it->second.properties.insert_or_assign(keyStr, std::move(valStr));
                 updated = true;
             }
         }
@@ -1510,6 +1460,99 @@ size_t TeamService::getActiveMemberCount(std::string_view teamId) const {
     } catch (...) {
         return 0;
     }
+}
+
+std::vector<TeamRecord> TeamService::listTeams(std::optional<TeamType> typeFilter) const {
+    try {
+        std::vector<TeamRecord> out;
+        std::shared_lock        lock{mMutex};
+        for (auto const& [id, team] : mTeamsById) {
+            static_cast<void>(id);
+            if (typeFilter.has_value() && team.type != *typeFilter) {
+                continue;
+            }
+            out.push_back(team);
+        }
+        std::ranges::sort(out, [](TeamRecord const& a, TeamRecord const& b) {
+            if (a.type != b.type) {
+                return static_cast<int32_t>(a.type) < static_cast<int32_t>(b.type);
+            }
+            return a.teamId < b.teamId;
+        });
+        return out;
+    } catch (...) {
+        return {};
+    }
+}
+
+std::vector<std::string> TeamService::getPendingInvitesForPlayer(std::string_view xuid) {
+    try {
+        if (xuid.empty()) {
+            return {};
+        }
+        std::string const        xuidStr{xuid};
+        int64_t const            now = currentUnixSeconds();
+        std::vector<std::string> out;
+
+        std::unique_lock lock{mMutex};
+        for (auto mapIt = mInviteExpiresAt.begin(); mapIt != mInviteExpiresAt.end();) {
+            auto expIt = mapIt->second.find(xuidStr);
+            if (expIt != mapIt->second.end()) {
+                if (expIt->second <= now || !mTeamsById.contains(mapIt->first)) {
+                    mapIt->second.erase(expIt);
+                } else {
+                    out.push_back(mapIt->first);
+                }
+            }
+            if (mapIt->second.empty()) {
+                mapIt = mInviteExpiresAt.erase(mapIt);
+                continue;
+            }
+            ++mapIt;
+        }
+        std::ranges::sort(out);
+        return out;
+    } catch (...) {
+        return {};
+    }
+}
+
+std::optional<std::string> TeamService::resolveTeamId(std::string_view teamIdOrName) const {
+    try {
+        if (teamIdOrName.empty()) {
+            return std::nullopt;
+        }
+        std::string const query{teamIdOrName};
+        std::shared_lock  lock{mMutex};
+        if (mTeamsById.contains(query)) {
+            return query;
+        }
+        for (auto const& [id, team] : mTeamsById) {
+            if (auto propIt = team.properties.find(std::string{kPropDisplayName});
+                propIt != team.properties.end() && equalsIgnoreCaseAscii(propIt->second, query)) {
+                return id;
+            }
+        }
+        return std::nullopt;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+int TeamService::getTeamMaxMsgHistory(std::string_view teamId) const {
+    int const fallback = mConfig.get().maxMsgHistory;
+    auto const prop    = getProperty(teamId, kPropMaxMsgHistorySize);
+    if (!prop.has_value() || prop->empty()) {
+        return fallback;
+    }
+    int         parsed = fallback;
+    char const* begin  = prop->data();
+    char const* end    = begin + prop->size();
+    auto const [ptr, ec] = std::from_chars(begin, end, parsed);
+    if (ec != std::errc{} || ptr != end || parsed < 1) {
+        return fallback;
+    }
+    return parsed;
 }
 
 } // namespace sks::teams

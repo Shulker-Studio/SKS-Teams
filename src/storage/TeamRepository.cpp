@@ -86,6 +86,12 @@ constexpr std::string_view kDeleteAllySql =
 constexpr std::string_view kUpsertPropertySql =
     "INSERT INTO sks_teams_properties (team_id, prop_key, prop_value) VALUES (?1, ?2, ?3) "
     "ON CONFLICT(team_id, prop_key) DO UPDATE SET prop_value = excluded.prop_value;";
+constexpr std::string_view kInsertMessageSql =
+    "INSERT INTO sks_teams_messages (team_id, sender_xuid, sender_name, content, sent_at) "
+    "VALUES (?1, ?2, ?3, ?4, ?5);";
+constexpr std::string_view kPruneMessagesSql =
+    "DELETE FROM sks_teams_messages WHERE team_id = ?1 AND id NOT IN "
+    "(SELECT id FROM sks_teams_messages WHERE team_id = ?1 ORDER BY id DESC LIMIT ?2);";
 
 std::string const* getText(sks::core::DbRow const& row, size_t idx) noexcept {
     if (idx >= row.size()) {
@@ -394,6 +400,28 @@ ll::Expected<> TeamRepository::setProperty(std::string_view teamId, std::string_
         return ll::forwardError(res.error());
     }
     return {};
+}
+
+void TeamRepository::appendMessageAsync(
+    std::string_view teamId,
+    std::string_view senderXuid,
+    std::string_view senderName,
+    std::string_view content,
+    int64_t          sentAt,
+    int              maxHistory
+) {
+    std::string const teamIdStr{teamId};
+    int64_t const     limit = maxHistory < 1 ? 1 : static_cast<int64_t>(maxHistory);
+
+    std::vector<sks::core::DbStatement> stmts;
+    stmts.reserve(2);
+    stmts.push_back(
+        {std::string{kInsertMessageSql},
+         {teamIdStr, std::string{senderXuid}, std::string{senderName}, std::string{content}, sentAt}}
+    );
+    stmts.push_back({std::string{kPruneMessagesSql}, {teamIdStr, limit}});
+
+    sks::core::db().executeTransactionAsync("SKS-Teams", std::move(stmts), {});
 }
 
 } // namespace sks::teams

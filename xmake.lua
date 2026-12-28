@@ -14,6 +14,12 @@ option("sks_core_dir")
     set_description("Local SKS-Core directory")
 option_end()
 
+option("sks_ranks_dir")
+    set_default("../SKS-Ranks")
+    set_showmenu(true)
+    set_description("Optional local SKS-Ranks directory for header-only IRankService")
+option_end()
+
 add_requires("levilamina 26.60.*", {configs = {target_type = get_config("target_type")}})
 
 add_requires("levibuildscript")
@@ -61,6 +67,15 @@ target("SKS-Teams")
         target:add("linkdirs", path.join(core_dir, "build", "windows", "x64", "release"))
         target:add("linkdirs", path.join(core_dir, "bin", "SKS-Core"))
         target:add("links", "SKS-Core")
+
+        local ranks_dir = get_config("sks_ranks_dir") or "../SKS-Ranks"
+        if not path.is_absolute(ranks_dir) then
+            ranks_dir = path.join(os.projectdir(), ranks_dir)
+        end
+        local ranks_inc = path.join(ranks_dir, "include")
+        if os.isfile(path.join(ranks_inc, "sks", "ranks", "IRankService.h")) then
+            target:add("includedirs", ranks_inc)
+        end
     end)
     after_build(function(target)
         local langdir = path.join(os.projectdir(), "lang")

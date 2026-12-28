@@ -2,6 +2,7 @@
 
 #include "config/TeamsConfig.h"
 #include "model/TeamModels.h"
+#include "property/PropertyRegistry.h"
 #include "sks/teams/ITeamService.h"
 #include "storage/TeamRepository.h"
 
@@ -76,10 +77,18 @@ public:
     ll::Expected<> removeAlly(std::string_view actorXuid, std::string_view allyTeamId);
 
     // Read-only snapshots for internal callers/commands/UI.
-    [[nodiscard]] std::optional<TeamRecord>      getTeamSnapshot(std::string_view teamId) const;
-    [[nodiscard]] std::optional<TeamRole>        getMemberRole(std::string_view teamId, std::string_view xuid) const;
+    [[nodiscard]] std::optional<TeamRecord>       getTeamSnapshot(std::string_view teamId) const;
+    [[nodiscard]] std::optional<TeamRole>         getMemberRole(std::string_view teamId, std::string_view xuid) const;
     [[nodiscard]] std::vector<PendingAllyRequest> getIncomingAllyRequests(std::string_view teamId) const;
-    [[nodiscard]] size_t                         getActiveMemberCount(std::string_view teamId) const;
+    [[nodiscard]] size_t                          getActiveMemberCount(std::string_view teamId) const;
+    [[nodiscard]] std::vector<TeamRecord>         listTeams(std::optional<TeamType> typeFilter = std::nullopt) const;
+    [[nodiscard]] std::vector<std::string>        getPendingInvitesForPlayer(std::string_view xuid);
+    [[nodiscard]] std::optional<std::string>      resolveTeamId(std::string_view teamIdOrName) const;
+    [[nodiscard]] int                             getTeamMaxMsgHistory(std::string_view teamId) const;
+
+    [[nodiscard]] PropertyRegistry&       propertyRegistry() noexcept { return mPropertyRegistry; }
+    [[nodiscard]] PropertyRegistry const& propertyRegistry() const noexcept { return mPropertyRegistry; }
+    [[nodiscard]] TeamRepository&         repository() noexcept { return mRepo; }
 
 private:
     struct PendingEvent {
@@ -88,7 +97,6 @@ private:
         TeamChangeAction action = TeamChangeAction::Created;
     };
 
-    void registerBuiltinPropertiesLocked();
     void rebuildActiveIndexLocked();
 
     [[nodiscard]] std::string resolveActiveTeamIdLocked(std::string_view xuid) const;
@@ -105,13 +113,13 @@ private:
 
     TeamsConfigManager const& mConfig;
     TeamRepository            mRepo;
+    PropertyRegistry          mPropertyRegistry;
 
     mutable std::shared_mutex                                                    mMutex;
     std::unordered_map<std::string, TeamRecord>                                  mTeamsById;
     std::unordered_map<std::string, std::string>                                 mActiveTeamByXuid;
     std::unordered_map<std::string, std::unordered_map<std::string, int64_t>>    mInviteExpiresAt;
     std::unordered_map<std::string, std::unordered_map<std::string, PendingAllyRequest>> mPendingAllyRequests;
-    std::unordered_map<std::string, TeamPropertyDef>                             mPropertyDefs;
 };
 
 } // namespace sks::teams

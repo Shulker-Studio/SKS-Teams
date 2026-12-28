@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/TeamsConfig.h"
+#include "service/RankBridge.h"
 
 #include "ll/api/event/ListenerBase.h"
 #include "ll/api/mod/NativeMod.h"
@@ -9,6 +10,7 @@
 
 namespace sks::teams {
 
+class TeamChatHandler;
 class TeamService;
 
 class SksTeams {
@@ -23,10 +25,13 @@ public:
     SksTeams& operator=(SksTeams const&) = delete;
     SksTeams& operator=(SksTeams&&)      = delete;
 
-    [[nodiscard]] ll::mod::NativeMod&            getSelf() const { return mSelf; }
-    [[nodiscard]] TeamsConfigManager&            config() { return mConfig; }
-    [[nodiscard]] TeamsConfigManager const&      config() const { return mConfig; }
-    [[nodiscard]] std::shared_ptr<TeamService>   teamService() const { return mTeamService; }
+    [[nodiscard]] ll::mod::NativeMod&                getSelf() const { return mSelf; }
+    [[nodiscard]] TeamsConfigManager&                config() { return mConfig; }
+    [[nodiscard]] TeamsConfigManager const&          config() const { return mConfig; }
+    [[nodiscard]] RankBridge&                        rankBridge() { return mRankBridge; }
+    [[nodiscard]] RankBridge const&                  rankBridge() const { return mRankBridge; }
+    [[nodiscard]] std::shared_ptr<TeamService>       teamService() const { return mTeamService; }
+    [[nodiscard]] std::shared_ptr<TeamChatHandler>   chatHandler() const { return mChatHandler; }
 
     /// @return True if the mod is loaded successfully.
     bool load();
@@ -38,10 +43,15 @@ public:
     bool disable();
 
 private:
-    ll::mod::NativeMod&          mSelf;
-    TeamsConfigManager           mConfig;
-    std::shared_ptr<TeamService> mTeamService;
-    ll::event::ListenerPtr       mPlayerJoinListener;
+    void registerHubEntry();
+
+    ll::mod::NativeMod&              mSelf;
+    TeamsConfigManager               mConfig;
+    RankBridge                       mRankBridge;
+    std::shared_ptr<TeamService>     mTeamService;
+    std::shared_ptr<TeamChatHandler> mChatHandler;
+    ll::event::ListenerPtr           mPlayerJoinListener;
+    ll::event::ListenerPtr           mCoreReloadListener;
 };
 
 } // namespace sks::teams

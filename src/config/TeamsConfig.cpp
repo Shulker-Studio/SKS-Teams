@@ -1,6 +1,7 @@
 #include "config/TeamsConfig.h"
 
 #include "ll/api/Config.h"
+#include "ll/api/i18n/I18n.h"
 #include "ll/api/io/FileUtils.h"
 
 #include "nlohmann/json.hpp"
@@ -108,6 +109,10 @@ bool loadConfigFile(std::filesystem::path const& configPath, TeamsConfig& outCon
 
 } // namespace
 
+TeamsConfigManager::TeamsConfigManager() : mI18n(std::make_unique<ll::i18n::I18n>()) {}
+
+TeamsConfigManager::~TeamsConfigManager() = default;
+
 bool TeamsConfigManager::load(std::filesystem::path const& configPath, ll::io::Logger& logger) {
     try {
         TeamsConfig loaded{};
@@ -144,9 +149,44 @@ bool TeamsConfigManager::reload(std::filesystem::path const& configPath, ll::io:
     }
 }
 
+bool TeamsConfigManager::loadLang(std::filesystem::path const& langDir, ll::io::Logger& logger) {
+    try {
+        if (!std::filesystem::exists(langDir)) {
+            return true;
+        }
+        auto next = std::make_unique<ll::i18n::I18n>();
+        if (auto res = next->load(langDir); !res) {
+            logger.warn("Failed to load i18n directory '{}': {}", langDir.string(), res.error().message());
+            return false;
+        }
+        std::unique_lock lock{mMutex};
+        mI18n = std::move(next);
+        return true;
+    } catch (std::exception const& e) {
+        logger.warn("Exception while loading i18n directory '{}': {}", langDir.string(), e.what());
+        return false;
+    } catch (...) {
+        logger.warn("Unknown exception while loading i18n directory '{}'", langDir.string());
+        return false;
+    }
+}
+
 TeamsConfig TeamsConfigManager::get() const {
     std::shared_lock lock{mMutex};
     return mConfig;
+}
+
+std::string TeamsConfigManager::translate(std::string_view key, std::string_view localeHint) const {
+    std::shared_lock lock{mMutex};
+    std::string_view effectiveLocale = !localeHint.empty() ? localeHint : ll::i18n::getDefaultLocaleCode();
+    if (!mI18n) {
+        return std::string{key};
+    }
+    auto value = mI18n->get(key, effectiveLocale);
+    if (value.empty()) {
+        return std::string{key};
+    }
+    return std::string{value};
 }
 
 } // namespace sks::teams

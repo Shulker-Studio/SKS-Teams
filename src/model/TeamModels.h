@@ -17,13 +17,6 @@ inline constexpr std::string_view kPropFreeToJoin        = "sks.teams.free_to_jo
 inline constexpr std::string_view kPropMaxMsgHistorySize = "sks.teams.max_msg_history_size";
 inline constexpr std::string_view kDefaultTeamColor      = "§f";
 
-enum class TeamRole : int32_t {
-    Invited = 0,
-    Member  = 1,
-    Officer = 2,
-    Owner   = 3,
-};
-
 [[nodiscard]] constexpr bool isActiveRole(TeamRole role) noexcept {
     return static_cast<int32_t>(role) >= static_cast<int32_t>(TeamRole::Member);
 }

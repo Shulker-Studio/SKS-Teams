@@ -207,7 +207,7 @@ std::vector<TeamService::PendingEvent> TeamService::removeTeamFromMemoryLocked(s
     erasePendingAllyForTeamLocked(teamId);
     mInviteExpiresAt.erase(teamId);
 
-    events.push_back({teamId, {}, TeamChangeAction::Disbanded});
+    events.push_back({teamId, removed.ownerXuid, TeamChangeAction::Disbanded});
     return events;
 }
 
@@ -464,6 +464,22 @@ bool TeamService::isAlly(std::string_view teamIdA, std::string_view teamIdB) con
         return it->second.allies.contains(std::string{teamIdB});
     } catch (...) {
         return false;
+    }
+}
+
+std::optional<std::string> TeamService::getTeamOwner(std::string_view teamId) const {
+    try {
+        if (teamId.empty()) {
+            return std::nullopt;
+        }
+        std::shared_lock lock{mMutex};
+        auto const       it = mTeamsById.find(std::string{teamId});
+        if (it == mTeamsById.end() || it->second.ownerXuid.empty()) {
+            return std::nullopt;
+        }
+        return it->second.ownerXuid;
+    } catch (...) {
+        return std::nullopt;
     }
 }
 
@@ -1415,6 +1431,9 @@ std::optional<TeamRecord> TeamService::getTeamSnapshot(std::string_view teamId) 
 
 std::optional<TeamRole> TeamService::getMemberRole(std::string_view teamId, std::string_view xuid) const {
     try {
+        if (teamId.empty() || xuid.empty()) {
+            return std::nullopt;
+        }
         std::shared_lock lock{mMutex};
         auto const       teamIt = mTeamsById.find(std::string{teamId});
         if (teamIt == mTeamsById.end()) {

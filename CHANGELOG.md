@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Upgraded `ITeamService` to `ll::service::ServiceImpl<ITeamService, 2>` with `getTeamOwner` and `getMemberRole` (noting `getMemberRole` can return `TeamRole::Invited`).
+- Moved canonical `TeamRole` enum into public header `include/sks/teams/TeamTypes.h`.
+- Populated `TeamChangedEvent::xuid()` with `removed.ownerXuid` on `TeamChangeAction::Disbanded` (former owner for `Party`, empty for `Server`).
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

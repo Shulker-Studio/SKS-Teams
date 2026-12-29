@@ -11,6 +11,13 @@ enum class TeamType : int32_t {
     Server = 2,
 };
 
+enum class TeamRole : int32_t {
+    Invited = 0,
+    Member  = 1,
+    Officer = 2,
+    Owner   = 3,
+};
+
 enum class TeamPropType : uint8_t {
     Bool   = 0,
     Int    = 1,

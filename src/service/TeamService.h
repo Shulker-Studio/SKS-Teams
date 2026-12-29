@@ -41,6 +41,11 @@ public:
     [[nodiscard]] std::string getTeamColor(std::string_view teamId) const override;
     [[nodiscard]] bool        isSameTeam(std::string_view xuidA, std::string_view xuidB) const override;
     [[nodiscard]] bool        isAlly(std::string_view teamIdA, std::string_view teamIdB) const override;
+    [[nodiscard]] std::optional<std::string> getTeamOwner(std::string_view teamId) const override;
+    [[nodiscard]] std::optional<TeamRole>    getMemberRole(
+        std::string_view teamId,
+        std::string_view xuid
+    ) const override;
 
     bool                                       registerProperty(TeamPropertyDef def) override;
     [[nodiscard]] std::optional<std::string>   getProperty(
@@ -78,7 +83,6 @@ public:
 
     // Read-only snapshots for internal callers/commands/UI.
     [[nodiscard]] std::optional<TeamRecord>       getTeamSnapshot(std::string_view teamId) const;
-    [[nodiscard]] std::optional<TeamRole>         getMemberRole(std::string_view teamId, std::string_view xuid) const;
     [[nodiscard]] std::vector<PendingAllyRequest> getIncomingAllyRequests(std::string_view teamId) const;
     [[nodiscard]] size_t                          getActiveMemberCount(std::string_view teamId) const;
     [[nodiscard]] std::vector<TeamRecord>         listTeams(std::optional<TeamType> typeFilter = std::nullopt) const;
